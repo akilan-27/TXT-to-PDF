@@ -1,21 +1,36 @@
 import { images, sheets, pageNumbers } from './formats';
 import { escapeXML, readDoc, readDocx, wordFile } from './word';
-import { zipSync } from 'fflate';
+import { guardOffice } from './safety';
+import { Zip, ZipPassThrough, unzipSync, zipSync } from 'fflate';
 function fail(userMessage) {
   throw Object.assign(new Error(userMessage), { userMessage });
 }
 const zip = (entries) => new Blob([zipSync(entries, { level: 0 })], { type: 'application/zip' });
 export async function archive(jobs) {
-  const entries = {};
-  for (const [i, j] of jobs.entries())
-    entries[i + 1 + '-' + j.name.replace(/[\\/]/g, '_')] = new Uint8Array(
-      await j.blob.arrayBuffer()
-    );
-  return zip(entries);
+  const chunks = [];
+  const writer = new Zip((error, chunk) => {
+    if (error) throw error;
+    chunks.push(chunk);
+  });
+  for (const [i, j] of jobs.entries()) {
+    const entry = new ZipPassThrough(i + 1 + '-' + j.name.replace(/[\\/]/g, '_'));
+    writer.add(entry);
+    const reader = j.blob.stream().getReader();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      entry.push(value);
+    }
+    entry.push(new Uint8Array(), true);
+  }
+  writer.end();
+  return new Blob(chunks, { type: 'application/zip' });
 }
 function canvas(w, h) {
   if (!w || !h || w * h > 24000000 || Math.max(w, h) > 16000)
     fail('Image dimensions are too large.');
+  if (typeof document !== 'undefined')
+    return Object.assign(document.createElement('canvas'), { width: w, height: h });
   return new OffscreenCanvas(w, h);
 }
 class PageCanvas {
@@ -35,7 +50,9 @@ class PageCanvas {
 }
 async function encode(c, to, quality = 0.93) {
   const mime = 'image/' + (to === 'jpg' ? 'jpeg' : to);
-  const blob = await c.convertToBlob({ type: mime, quality });
+  const blob = c.convertToBlob
+    ? await c.convertToBlob({ type: mime, quality })
+    : await new Promise((r) => c.toBlob(r, mime, quality));
   if (blob?.type !== mime) fail('Your browser cannot encode this image format.');
   return blob;
 }
@@ -178,7 +195,7 @@ async function writeSheet(rows, to, tabs) {
 }
 export async function convert(file, from, to, options = {}, progress = () => {}) {
   if (images.includes(from)) {
-    const img = await createImageBitmap(file);
+    const img = await createImageBitmap(file instanceof ArrayBuffer ? new Blob([file]) : file);
     const c = canvas(img.width, img.height),
       ctx = c.getContext('2d');
     if (to === 'jpg') {
@@ -188,12 +205,21 @@ export async function convert(file, from, to, options = {}, progress = () => {})
     ctx.drawImage(img, 0, 0);
     img.close();
     progress(55);
-    return {
-      blob: to === 'pdf' ? await makePDF(null, c) : await encode(c, to, options.quality),
-      suffix: to,
-    };
+    try {
+      return {
+        blob: to === 'pdf' ? await makePDF(null, c) : await encode(c, to, options.quality),
+        suffix: to,
+      };
+    } finally {
+      c.width = 0;
+    }
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = new Uint8Array(file instanceof ArrayBuffer ? file : await file.arrayBuffer());
+  try {
+    guardOffice(bytes, from, unzipSync);
+  } catch (e) {
+    fail(e.message);
+  }
   let text, rows, data, tabs;
   progress(15);
   if (from === 'pdf') {

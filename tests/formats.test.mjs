@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { inputs, outputs, ext } from '../src/formats.js';
 import { wordFile } from '../src/word.js';

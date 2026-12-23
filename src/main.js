@@ -1,3 +1,7 @@
+import { bindTheme, bindDialog, dragZone } from './ui';
+import { createSampleFile } from './samples';
+import { updateMetadata } from './metadata';
+import { urls, validateFile } from './safety';
 import '@fontsource-variable/inter/index.css';
 import './style.css';
 import {
@@ -12,7 +16,7 @@ import {
   Download,
   Plus,
 } from 'lucide';
-import { run } from './runner';
+import { run, schedule } from './runner';
 import { inputs, outputs, note, ext, label, pairs, route, title, images, sheets } from './formats';
 const $ = (s) => document.querySelector(s);
 const icons = () =>
@@ -44,17 +48,23 @@ const input = $('#input'),
 let jobs = [],
   preset = null,
   busy = false;
-function theme(dark) {
-  document.documentElement.classList.toggle('dark', dark);
-  $('#theme').innerHTML = `<i data-lucide="${dark ? 'sun' : 'moon'}"></i>`;
-  icons();
-}
-theme(localStorage.theme === 'dark');
-$('#theme').onclick = () => {
-  localStorage.theme = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
-  theme(localStorage.theme === 'dark');
+bindTheme(icons);
+const showDialog = bindDialog(dialog);
+const announce = (text) => ($('#live').textContent = text);
+$('#toggle').onclick = () => {
+  const panel = $('#conversion-options-panel');
+  panel.hidden = !panel.hidden;
+  $('#toggle').setAttribute('aria-expanded', String(!panel.hidden));
 };
-
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => {
+      $('#offline').textContent = 'Offline ready';
+    })
+    .catch(() => {});
+}
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const generic = $('.fan').innerHTML;
 const badge = (f) =>
@@ -80,7 +90,17 @@ function choosePair(from, to, navigate = true) {
   const path = from ? route(from, to) : '/';
   if (navigate && location.pathname !== path) history.pushState(null, '', path);
   const name = from ? title(from, to) : 'Drop your files here';
-  document.title = from ? name + ' · Filefold' : 'Filefold · Free File Converter';
+  updateMetadata(from, to);
+  $('#sample').firstChild.textContent =
+    'Try a sample ' + (from && from !== 'doc' ? from.toUpperCase() : 'file');
+  if (!reduced.matches)
+    $('.fan').animate(
+      [
+        { opacity: 0.3, transform: 'translateX(-6px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 160 }
+    );
   $('#prompt').textContent = name;
   $('#hint').textContent = from
     ? 'Drop matching files here or browse your device'
@@ -164,6 +184,8 @@ function formats() {
       $('#results').insertAdjacentHTML('beforeend', '<h3>' + group + '</h3>');
       for (const f of matches) {
         const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', 'false');
         b.textContent = label(f);
         b.onclick = () => {
           $('#results')
@@ -172,6 +194,7 @@ function formats() {
           $('#targets').innerHTML = '<h3>Convert ' + label(f) + ' to</h3>';
           for (const to of outputs(f)) {
             const a = document.createElement('button');
+            a.type = 'button';
             a.textContent = label(to);
             a.onclick = () => choosePair(f, to);
             $('#targets').append(a);
@@ -197,7 +220,7 @@ function panel(kind) {
   else
     article.innerHTML =
       '<h2 id="panelTitle">How it works</h2><h3>1. Add files</h3><p>Drop up to 10 files, 25 MB each. Files stay in this browser tab. Press Ctrl or ⌘ + K to find a format.</p><h3>2. Choose an output</h3><p>Word and PDF conversions extract text without OCR. For page layouts, convert a PDF to images. Conversion options let you select PDF pages, image quality and workbook sheets.</p><h3>3. Convert and download</h3><p>Save each result or download a ZIP. Clear the queue to release your results.</p>';
-  if (!dialog.open) dialog.showModal();
+  showDialog();
   $('#search')?.focus();
 }
 document
@@ -209,17 +232,26 @@ window.onkeydown = (e) => {
     panel('formats');
   }
 };
-$('#sample').onclick = () => {
-  if (busy) return;
-  choosePair('txt', 'pdf', false);
-  history.pushState(null, '', '/txt-to-pdf');
-  add([
-    new File(
-      ['Filefold sample\n\nThis PDF was created locally in your browser.\nNo file was uploaded.'],
-      'Filefold sample.txt'
-    ),
-  ]);
-  $('#box').scrollIntoView({ block: 'center' });
+$('#sample').onclick = async () => {
+  const source = preset?.[0] || 'txt';
+  $('#sample').disabled = true;
+  try {
+    const file = await createSampleFile(source);
+    if (busy || source !== (preset?.[0] || 'txt')) return;
+    if (source === 'doc') {
+      history.pushState(null, '', '/txt-to-pdf');
+      restore();
+    }
+    add([file]);
+    if (source === 'doc' && !$('#error').textContent)
+      $('#error').textContent = 'Loaded sample TXT → PDF';
+    $('#box').scrollIntoView({ block: 'center' });
+    $('#queue .primary')?.focus({ preventScroll: true });
+  } catch {
+    $('#error').textContent = 'Sample unavailable. Please choose a file.';
+  } finally {
+    $('#sample').disabled = busy;
+  }
 };
 const elevate = () => $('header').classList.toggle('raised', scrollY > 16);
 window.addEventListener('scroll', elevate, { passive: true });
@@ -258,43 +290,39 @@ input.onchange = () => {
   input.value = '';
 };
 
-window.ondragover = (e) => {
-  e.preventDefault();
-  if (!busy && !dialog.open && e.dataTransfer.types.includes('Files')) $('#overlay').hidden = false;
-};
-window.ondragleave = (e) => {
-  if (!e.relatedTarget) $('#overlay').hidden = true;
-};
-window.ondragend = () => ($('#overlay').hidden = true);
-window.ondrop = (e) => {
-  e.preventDefault();
-  $('#overlay').hidden = true;
-  if (!dialog.open) add([...e.dataTransfer.files]);
-};
+dragZone(() => !busy && !dialog.open, add);
+let sequence = 0;
 function add(files) {
   if (busy) return;
   let errors = [];
+  const before = jobs.length;
   for (const file of files) {
     const from = ext(file.name);
-    if (!inputs.includes(from) || !file.name.includes('.')) errors.push('Unsupported file type.');
-    else if (!file.size || file.size > 25 * 1024 ** 2)
-      errors.push('Choose non-empty files up to 25 MB.');
-    else if (jobs.length >= 10) errors.push('Maximum 10 files per batch.');
+    const error = validateFile(file, jobs.length);
+    if (error) errors.push(error);
     else if (preset && from !== preset[0])
       errors.push('Expected ' + preset[0].toUpperCase() + '. Select all file types to switch.');
     else
       jobs.push({
+        id: ++sequence,
         file,
         from,
         to: preset?.[1] || (from === 'pdf' ? 'docx' : 'pdf'),
       });
   }
+  if (jobs.length > before)
+    announce(
+      jobs
+        .slice(before)
+        .map((j) => 'Added ' + j.file.name + ', ready to convert to ' + label(j.to))
+        .join('. ')
+    );
   $('#error').textContent = [...new Set(errors)].join(' ');
 
   render();
 }
 function release(j) {
-  if (j.url) URL.revokeObjectURL(j.url);
+  if (j.url) urls.remove(j.url);
   delete j.url;
   delete j.blob;
   delete j.error;
@@ -315,6 +343,7 @@ function render() {
   };
   $('#clear').onclick = () => {
     jobs.forEach(release);
+    urls.clear();
     jobs = [];
     $('#error').textContent = '';
     render();
@@ -366,10 +395,11 @@ function render() {
         j.controller?.abort();
         render();
       };
-      status.replaceChildren(j.controller ? 'Converting ' : 'Queued ', progress, cancel);
+      status.replaceChildren((j.stage || 'Queued') + ' ', progress, cancel);
     }
     if (j.error) status.className = 'bad';
     if (j.url) {
+      status.className = 'ready';
       const a = document.createElement('a');
       a.href = j.url;
       a.download = j.name;
@@ -416,34 +446,60 @@ async function processFiles() {
         new AbortController().signal
       );
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      a.href = urls.create(blob);
       a.download = 'Filefold.zip';
       a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      setTimeout(() => urls.remove(a.href), 60000);
     }
-    for (const j of pending) {
-      if (j.error) continue;
+    await schedule(pending, async (j) => {
+      if (j.error) return;
+      j.stage = 'Reading';
+      announce('Conversion started for ' + j.file.name);
       j.controller = new AbortController();
       render();
       try {
-        const { blob, suffix } = await run(
-          { file: j.file, from: j.from, to: j.to, options: settings() },
+        let { blob, suffix } = await run(
+          { fileId: j.id, file: j.file, from: j.from, to: j.to, options: settings() },
           j.controller.signal,
-          (value) => {
+          (value, stage) => {
+            j.stage = stage;
+            if (j.bar.parentNode)
+              j.bar.parentNode.firstChild.textContent = stage + ' ' + value + '% ';
             j.progress = value;
             j.bar.value = value;
           }
         );
+        if (suffix === 'html') {
+          const { default: purify } = await import('dompurify');
+          const safe = purify.sanitize(await blob.text(), {
+            ALLOWED_TAGS: ['pre'],
+            ALLOWED_ATTR: [],
+          });
+          blob = new Blob(['<!doctype html><meta charset="utf-8"><title>Filefold</title>', safe], {
+            type: 'text/html',
+          });
+        }
+        j.controller.signal.throwIfAborted();
         j.name = j.file.name.replace(/\.[^.]+$/, '') + '.' + suffix;
         j.blob = blob;
-        j.url = URL.createObjectURL(blob);
+        j.url = urls.create(blob);
+        announce(
+          'Conversion complete, ' +
+            Math.max(1, Math.round(blob.size / 1024)) +
+            ' KB ' +
+            suffix.toUpperCase() +
+            ' ready to download'
+        );
       } catch (e) {
         j.error = e.name === 'AbortError' ? 'Cancelled' : e.message;
+        announce(j.error);
       } finally {
         delete j.controller;
         delete j.bar;
+        delete j.stage;
+        render();
       }
-    }
+    });
   } catch (e) {
     $('#error').textContent = e.message;
   } finally {

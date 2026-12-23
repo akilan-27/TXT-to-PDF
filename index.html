@@ -1,6 +1,26 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      (() => {
+        const root = document.documentElement;
+        let saved;
+        try {
+          saved = localStorage.getItem('filefold-theme') || localStorage.getItem('theme');
+        } catch {}
+        const explicit = saved === 'dark' || saved === 'light';
+        const theme = explicit
+          ? saved
+          : matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light';
+        root.dataset.saved = explicit ? 'yes' : 'no';
+        root.dataset.theme = theme;
+        root.style.colorScheme = theme;
+      })();
+    </script>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#141421" />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Filefold · Free File Converter</title>
@@ -11,8 +31,9 @@
     />
   </head>
   <body>
+    <a class="skip" href="#converter-main">Skip to converter</a>
     <header>
-      <nav>
+      <nav aria-label="Primary">
         <a class="brand" href="/"><img src="/fold.svg" width="35" alt="" />Filefold</a>
         <div class="links">
           <a href="/" class="active">Converter</a><button data-panel="formats">Formats</button
@@ -34,11 +55,12 @@
         </div>
       </nav>
     </header>
-    <div id="overlay" hidden>Drop files to add them</div>
-    <main id="converter">
+    <div id="overlay" hidden>Drop files anywhere to convert</div>
+    <main id="converter-main" tabindex="-1">
       <h1>File <span>Converter</span></h1>
       <p class="sub">Convert documents, spreadsheets, and images right in your browser.</p>
-      <section id="box">
+      <section id="box" aria-label="Convert files">
+        <div class="sr" role="status" aria-live="polite" id="live"></div>
         <div id="drop">
           <div class="fan" aria-hidden="true"></div>
           <h2 id="prompt" tabindex="-1">Drop your files here</h2>
@@ -48,41 +70,49 @@
           <small id="limit">Up to 25 MB per file</small>
         </div>
         <div id="queue" hidden></div>
-        <details id="options">
-          <summary>Conversion options</summary>
-          <div class="settings">
-            <label
-              >PDF pages<input id="pages" placeholder="All pages or 1, 3-5" maxlength="120"
-            /></label>
-            <label
-              >JPG / WebP quality <output>93%</output
-              ><input type="range" min="10" max="100" value="93" id="quality"
-            /></label>
-            <label
-              >Workbook sheets<select id="sheets">
-                <option value="first">First sheet</option>
-                <option value="all">All sheets</option>
-              </select></label
+        <div id="options">
+          <button id="toggle" aria-expanded="false" aria-controls="conversion-options-panel">
+            Conversion options
+          </button>
+          <div hidden id="conversion-options-panel">
+            <div class="settings">
+              <label
+                >PDF pages<input id="pages" placeholder="All pages or 1, 3-5" maxlength="120"
+              /></label>
+              <label
+                >JPG / WebP quality <output>93%</output
+                ><input type="range" min="10" max="100" value="93" id="quality"
+              /></label>
+              <label
+                >Workbook sheets<select id="sheets">
+                  <option value="first">First sheet</option>
+                  <option value="all">All sheets</option>
+                </select></label
+              >
+            </div>
+            <small
+              >Only applicable settings are used. Multiple sheets become separate tabs in workbooks
+              or labeled sections in other outputs.</small
             >
           </div>
-          <small
-            >Only applicable settings are used. Multiple sheets become separate tabs in workbooks or
-            labeled sections in other outputs.</small
-          >
-        </details>
+        </div>
         <div id="error" aria-live="polite" role="alert"></div>
         <div class="trust"><i data-lucide="shield-check"></i> Your files stay on your device</div>
       </section>
-      <div class="heading">
-        <h2>Popular conversions</h2>
-        <button id="sample">Try a sample file<i data-lucide="arrow-right"></i></button>
-      </div>
-      <div class="grid"></div>
-      <footer>Filefold by Akilan R <small>Local processing · Open source</small></footer>
+      <section aria-labelledby="popular">
+        <div class="heading">
+          <h2 id="popular">Popular conversions</h2>
+          <button id="sample">Try a sample file<i data-lucide="arrow-right"></i></button>
+        </div>
+        <div class="grid"></div>
+      </section>
     </main>
-    <dialog aria-modal="true" aria-labelledby="panelTitle">
+    <footer>
+      Filefold by Akilan R <small>Local processing · Open source</small><small id="offline"></small>
+    </footer>
+    <dialog role="dialog" aria-modal="true" aria-labelledby="panelTitle">
       <form method="dialog">
-        <button aria-label="Close"><i data-lucide="x"></i></button>
+        <button aria-label="Close modal"><i data-lucide="x"></i></button>
       </form>
       <article></article>
     </dialog>

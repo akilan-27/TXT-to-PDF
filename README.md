@@ -35,7 +35,7 @@ Use Ctrl/Command + K to search input formats. Choose an output to open a bookmar
 
 Conversion options apply across the batch. PDF selections accept comma-separated numbers and ranges in document order, up to 60 image pages or 500 text pages. JPEG and WebP quality defaults to 93%. Changing options clears previous results. Cancel stops a file and allows the next one to run.
 
-Use a modern browser with module workers and OffscreenCanvas. A single disposable worker handles each file in sequence. Progress tracks processing stages and pages, not estimated time. Larger conversions can still exhaust memory.
+Use a modern browser with module workers and OffscreenCanvas. Up to three disposable workers process files concurrently. Browsers without OffscreenCanvas use a main-thread fallback with less responsive cancellation. Progress tracks processing stages and pages, not estimated time. Larger conversions can still exhaust memory.
 
 ## Project layout
 
@@ -45,3 +45,18 @@ Use a modern browser with module workers and OffscreenCanvas. A single disposabl
 - src/word.js reads DOC and DOCX and creates Open XML documents.
 
 Created by Akilan R · MIT
+
+## Testing and deployment
+
+Run `npm test` for Vitest. After `npm run build`, run `npx playwright install chromium` and `npm run e2e` for the browser suite. Set CHROME_BIN to use a local Chromium executable. Tests include first-paint theme persistence, keyboard navigation, sample conversions, offline reload, accessibility scans, cancellation and ZIP downloads.
+
+The Vite build creates static pages, robots.txt, sitemap.xml and a versioned service worker in dist. The canonical origin is set in src/metadata.js. Vercel serves security headers from vercel.json. Changing the pre-paint script requires updating its CSP hash. The build checks that the hash matches.
+
+### Manual checks
+
+1. Select dark mode and reload /pdf-to-word. Press Ctrl or Command + K, search for TXT, press Enter and choose PDF. Check the route, badges and keyboard focus.
+2. On /pdf-to-jpg choose the PDF sample. Select page 2 under Conversion options, convert and open the downloaded image. Clear the queue, then try both pages and verify the ZIP.
+3. Wait for Offline ready, disconnect, reload and convert a sample. The service worker caches application assets only. File inputs and results are never persisted by the app.
+4. Try a mixed batch, cancel one item and retry it. Download the ZIP and check the results. Test with a large input on the intended device before relying on throughput.
+
+The signature checks and Office size checks reject common malformed inputs and declared expansion above 150 MiB or 10,000 entries. They cannot guarantee safe handling of every damaged file. Automated accessibility checks cover selected screens and do not certify WCAG compliance.
