@@ -40,6 +40,9 @@
           ><button data-panel="help">How it works</button>
         </div>
         <div class="actions">
+          <button id="motion" aria-label="Pause animations" title="Pause animations">
+            <i data-lucide="pause"></i>
+          </button>
           <button id="theme" aria-label="Toggle dark mode"></button
           ><a
             href="https://github.com/akilan-27/TXT-to-PDF"
@@ -55,24 +58,35 @@
         </div>
       </nav>
     </header>
-    <div id="overlay" hidden>Drop files anywhere to convert</div>
+    <div class="sky" aria-hidden="true"></div>
+    <div id="overlay" hidden>
+      <div><i data-lucide="cloud-upload"></i>Drop files anywhere to convert</div>
+    </div>
     <main id="converter-main" tabindex="-1">
       <h1>File <span>Converter</span></h1>
       <p class="sub">Convert documents, spreadsheets, and images right in your browser.</p>
       <section id="box" aria-label="Convert files">
         <div class="sr" role="status" aria-live="polite" id="live"></div>
         <div id="drop">
-          <div class="fan" aria-hidden="true"></div>
+          <div class="spotlight" aria-hidden="true"></div>
+          <div class="art">
+            <div class="stardust" aria-hidden="true"></div>
+            <div class="fan"></div>
+          </div>
           <h2 id="prompt" tabindex="-1">Drop your files here</h2>
           <p id="hint">or choose files from your device</p>
-          <button class="primary" id="choose"><i data-lucide="upload"></i>Choose Files</button>
+          <button class="primary" id="choose">
+            <i data-lucide="cloud-upload"></i>Choose Files
+          </button>
           <input hidden type="file" multiple id="input" />
           <small id="limit">Up to 25 MB per file</small>
         </div>
         <div id="queue" hidden></div>
         <div id="options">
           <button id="toggle" aria-expanded="false" aria-controls="conversion-options-panel">
-            Conversion options
+            <i data-lucide="sliders-horizontal"></i>Conversion options<i
+              data-lucide="chevron-down"
+            ></i>
           </button>
           <div hidden id="conversion-options-panel">
             <div class="settings">

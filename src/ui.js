@@ -1,3 +1,4 @@
+import { motionEnabled } from './motion';
 export function bindTheme(refresh) {
   const root = document.documentElement,
     button = document.querySelector('#theme');
@@ -17,13 +18,41 @@ export function bindTheme(refresh) {
   system.addEventListener('change', () => {
     if (!explicit) apply(system.matches ? 'dark' : 'light');
   });
+  let transition;
   button.onclick = () => {
     explicit = true;
-    root.classList.add('switching');
-    clearTimeout(timer);
-    timer = setTimeout(() => root.classList.remove('switching'), 190);
     const value = root.dataset.theme === 'dark' ? 'light' : 'dark';
-    apply(value);
+    const animate = motionEnabled();
+    if (animate && document.startViewTransition && !transition) {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      const cx = x + width / 2,
+        cy = y + height / 2;
+      const radius = Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy));
+      transition = document.startViewTransition(() => apply(value));
+      transition.ready
+        .then(() => {
+          root.animate(
+            {
+              clipPath: [0, radius].map((r) => 'circle(' + r + 'px at ' + cx + 'px ' + cy + 'px)'),
+            },
+            {
+              duration: 420,
+              easing: 'cubic-bezier(.4,0,.1,1)',
+              pseudoElement: '::view-transition-new(root)',
+            }
+          );
+        })
+        .catch(() => {});
+      transition.finished.finally(() => (transition = null));
+    } else {
+      transition?.skipTransition();
+      if (animate) {
+        root.classList.add('switching');
+        clearTimeout(timer);
+        timer = setTimeout(() => root.classList.remove('switching'), 190);
+      }
+      apply(value);
+    }
     try {
       localStorage.setItem('filefold-theme', value);
     } catch {}

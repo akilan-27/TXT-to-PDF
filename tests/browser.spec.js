@@ -131,3 +131,80 @@ test('batch archive contains both outputs and HTML stays inert', async ({ page }
   expect(strFromU8(zip['1-one.html'])).toContain('&lt;strong&gt;Draft');
   expect(strFromU8(zip['2-two.pdf'].slice(0, 5))).toBe('%PDF-');
 });
+test('interactive file stack, reverse conversion and history', async ({ page }) => {
+  await page.getByRole('button', { name: 'Convert PDF', exact: true }).click();
+  await expect(page.locator('#results [aria-pressed=true]')).toHaveText('PDF');
+  await page.locator('#targets').getByRole('button', { name: 'Word (DOCX)' }).click();
+  const swap = page.getByRole('button', { name: 'Swap formats' });
+  await swap.focus();
+  await page.keyboard.press('Enter');
+  await expect(swap).toBeFocused();
+  await expect(page).toHaveURL(/\/word-to-pdf$/);
+  await expect(page.locator('#input')).toHaveAttribute('accept', '.docx');
+  await page.goBack();
+  await expect(page.locator('#prompt')).toHaveText('PDF to Word (DOCX)');
+  await page.getByRole('button', { name: 'Change output' }).click();
+  await page.locator('#targets').getByRole('button', { name: 'HTML' }).click();
+  await expect(swap).toHaveCount(0);
+  await expect(page.locator('#prompt')).toHaveText('PDF to HTML');
+});
+test('motion can be paused, restored and disabled at the OS level', async ({ page }) => {
+  await page.click('#motion');
+  await page.reload();
+  await expect(page.locator('#motion')).toHaveAccessibleName('Resume animations');
+  await page.click('#toggle');
+  await expect(page.locator('#pages')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  await page.click('#motion');
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.click('.grid [href="/pdf-to-word"]');
+  await page.click('#swap');
+  await expect(page.locator('#motion')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+test('small touch layout, fast option toggles and stable batch controls', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 680 },
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.goto(baseURL);
+  await page.locator('#toggle').tap();
+  await page.locator('#toggle').tap();
+  await expect(page.locator('#conversion-options-panel')).toBeHidden();
+  await page.locator('#sample').tap();
+  await page.locator('#sample').tap();
+  await page.locator('.row select').last().focus();
+  await page
+    .locator('.remove')
+    .first()
+    .evaluate((b) => b.click());
+  await expect(page.locator('.row select')).toBeFocused();
+  await page.locator('#queue .primary').tap();
+  await expect(page.locator('.row a')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await context.close();
+});
+test('pointer effects reset and the drop overlay survives nested drag events', async ({ page }) => {
+  const card = page.locator('.grid a').first();
+  await card.hover();
+  await expect(card).toHaveClass(/tracking/);
+  await page.mouse.move(2, 2);
+  await expect(card).not.toHaveClass(/tracking/);
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['Hello'], 'test.txt', { type: 'text/plain' }));
+    return data;
+  });
+  await page.dispatchEvent('#drop', 'dragenter', { dataTransfer: transfer });
+  await page.dispatchEvent('#choose', 'dragenter', { dataTransfer: transfer });
+  await page.dispatchEvent('#drop', 'dragleave', { dataTransfer: transfer });
+  await expect(page.locator('#overlay')).toBeVisible();
+  await page.dispatchEvent('#choose', 'drop', { dataTransfer: transfer });
+  await expect(page.locator('#overlay')).toBeHidden();
+  await expect(page.locator('.row b')).toHaveText('test.txt');
+});

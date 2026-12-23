@@ -60,3 +60,11 @@ The Vite build creates static pages, robots.txt, sitemap.xml and a versioned ser
 4. Try a mixed batch, cancel one item and retry it. Download the ZIP and check the results. Test with a large input on the intended device before relying on throughput.
 
 The signature checks and Office size checks reject common malformed inputs and declared expansion above 150 MiB or 10,000 entries. They cannot guarantee safe handling of every damaged file. Automated accessibility checks cover selected screens and do not certify WCAG compliance.
+
+## Interactive controls and motion
+
+Select a document in the stack to open its output formats. On a specific conversion page, select either file icon to change the pair. The center arrows reverse compatible pairs. The URL, file filter and sample follow the selected direction.
+
+Use the header pause button to turn off animations on this device. Filefold also respects the system reduced-motion preference. Pointer tilt is limited to fine mouse input. The effects use CSS, browser animations and inline SVGs without external animation services. Conversion progress follows worker events.
+
+To check the interactions, open /pdf-to-word, reverse the direction and use Back. Add two samples and remove one while checking the remaining controls. Test a drop over the button, toggle conversion options quickly and switch themes. Reload after pausing motion and check both keyboard and touch selection.

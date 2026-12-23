@@ -1,12 +1,30 @@
+import { decorate, stage, paper } from './art';
+import {
+  play,
+  motionEnabled,
+  setupMotion,
+  showPair,
+  toggleSettings,
+  resize,
+  complete,
+} from './motion';
 import { bindTheme, bindDialog, dragZone } from './ui';
 import { createSampleFile } from './samples';
 import { updateMetadata } from './metadata';
 import { urls, validateFile } from './safety';
 import '@fontsource-variable/inter/index.css';
 import './style.css';
+import './motion.css';
 import {
   createIcons,
-  Upload,
+  Pause,
+  Play,
+  CloudUpload,
+  ArrowRightLeft,
+  SlidersHorizontal,
+  ChevronDown,
+  Check,
+  RefreshCw,
   ShieldCheck,
   ArrowRight,
   ArrowUpRight,
@@ -19,10 +37,17 @@ import {
 import { run, schedule } from './runner';
 import { inputs, outputs, note, ext, label, pairs, route, title, images, sheets } from './formats';
 const $ = (s) => document.querySelector(s);
-const icons = () =>
+const icons = () => {
   createIcons({
     icons: {
-      Upload,
+      Pause,
+      Play,
+      CloudUpload,
+      ArrowRightLeft,
+      SlidersHorizontal,
+      ChevronDown,
+      Check,
+      RefreshCw,
       ShieldCheck,
       ArrowRight,
       ArrowUpRight,
@@ -33,14 +58,10 @@ const icons = () =>
       Plus,
     },
   });
-const paper = (label, color, size = 32) =>
-  `<svg aria-hidden="true" width="${size}" viewBox="0 0 64 78"><path fill="${color}" d="M9 1H42L62 21V69Q62 77 54 77H9Q1 77 1 69V9Q1 1 9 1"/><path fill="#fff" opacity=".55" d="M42 1V14Q42 21 49 21H62"/><path stroke="white" opacity=".72" stroke-linecap="round" stroke-width="4" d="M14 27H32M14 36H46"/><text x="31" y="62" font-weight="800" font-size="17" text-anchor="middle" fill="white">${label}</text></svg>`;
-const pdf = paper('PDF', '#f45160'),
-  word = paper('DOC', '#4087ef'),
-  excel = paper('XLS', '#19b488'),
-  txt = paper('TXT', '#8871eb'),
-  jpg = paper('JPG', '#f5a02e');
-$('.fan').innerHTML = word + pdf + excel;
+  // Lucide keeps its marker on generated SVGs. Avoid remounting animated icons on sibling updates.
+  document.querySelectorAll('svg[data-lucide]').forEach((el) => el.removeAttribute('data-lucide'));
+};
+decorate();
 const input = $('#input'),
   queue = $('#queue'),
   dialog = $('dialog'),
@@ -51,11 +72,7 @@ let jobs = [],
 bindTheme(icons);
 const showDialog = bindDialog(dialog);
 const announce = (text) => ($('#live').textContent = text);
-$('#toggle').onclick = () => {
-  const panel = $('#conversion-options-panel');
-  panel.hidden = !panel.hidden;
-  $('#toggle').setAttribute('aria-expanded', String(!panel.hidden));
-};
+$('#toggle').onclick = () => toggleSettings($('#toggle'), $('#conversion-options-panel'));
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker
     .register('/sw.js')
@@ -65,27 +82,15 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     })
     .catch(() => {});
 }
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const generic = $('.fan').innerHTML;
-const badge = (f) =>
-  paper(
-    f.toUpperCase(),
-    f === 'pdf'
-      ? '#f45160'
-      : sheets.includes(f)
-        ? '#19b488'
-        : images.includes(f)
-          ? '#da841e'
-          : f.startsWith('doc')
-            ? '#4087ef'
-            : '#8871eb'
-  );
+
 function choosePair(from, to, navigate = true) {
   if (busy && navigate) {
     dialog.close();
     $('#error').textContent = 'Finish or cancel the current batch before switching formats.';
     return;
   }
+  const reversing = from && preset?.[0] === to && preset?.[1] === from;
+  const swapFocus = document.activeElement?.id === 'swap';
   preset = from ? [from, to] : null;
   const path = from ? route(from, to) : '/';
   if (navigate && location.pathname !== path) history.pushState(null, '', path);
@@ -93,22 +98,14 @@ function choosePair(from, to, navigate = true) {
   updateMetadata(from, to);
   $('#sample').firstChild.textContent =
     'Try a sample ' + (from && from !== 'doc' ? from.toUpperCase() : 'file');
-  if (!reduced.matches)
-    $('.fan').animate(
-      [
-        { opacity: 0.3, transform: 'translateX(-6px)' },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 160 }
-    );
   $('#prompt').textContent = name;
   $('#hint').textContent = from
     ? 'Drop matching files here or browse your device'
     : 'or choose files from your device';
-  $('.fan').classList.toggle('pair', !!from);
-  $('.fan').innerHTML = from
-    ? badge(from) + '<i data-lucide="arrow-right"></i>' + badge(to)
-    : generic;
+  const canSwap = from && inputs.includes(to) && outputs(to).includes(from);
+  stage(from, to, canSwap ? () => choosePair(to, from) : null, (source) =>
+    panel('formats', source)
+  );
   $('#limit').innerHTML =
     'Up to 25 MB per file' + (from ? ' <button>Show all file types</button>' : '');
   if (from) $('#limit button').onclick = () => choosePair();
@@ -121,6 +118,7 @@ function choosePair(from, to, navigate = true) {
     .querySelectorAll('.grid a')
     .forEach((a) => a.classList.toggle('chosen', a.pathname === path));
   icons();
+  showPair(reversing);
   if (navigate) {
     $('#error').textContent = '';
     if (jobs.length) {
@@ -128,13 +126,13 @@ function choosePair(from, to, navigate = true) {
       if (from) input.click();
       return;
     }
-    $('#prompt').focus({ preventScroll: true });
-    $('#box').scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth', block: 'center' });
-    if (!reduced.matches)
-      $('#prompt').animate(
-        [{ color: 'var(--accent)', transform: 'scale(.97)' }, { transform: 'scale(1)' }],
-        { duration: 220 }
-      );
+    if (swapFocus && $('#swap')) $('#swap').focus({ preventScroll: true });
+    else $('#prompt').focus({ preventScroll: true });
+    if (!swapFocus)
+      $('#box').scrollIntoView({
+        behavior: motionEnabled() ? 'smooth' : 'instant',
+        block: 'center',
+      });
   }
 }
 for (const [a, b] of [
@@ -147,7 +145,13 @@ for (const [a, b] of [
 ]) {
   const link = document.createElement('a');
   link.href = route(a, b);
-  link.innerHTML = badge(a) + title(a, b) + '<i data-lucide="arrow-up-right"></i>';
+  link.innerHTML =
+    '<div class="flip" aria-hidden="true">' +
+    paper(a) +
+    paper(b) +
+    '</div>' +
+    title(a, b) +
+    '<i data-lucide="arrow-up-right"></i>';
   link.onclick = (e) => {
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
       e.preventDefault();
@@ -160,6 +164,7 @@ function restore() {
   const pair = pairs.find(([a, b]) => route(a, b) === location.pathname.replace(/\/$/, ''));
   choosePair(pair?.[0], pair?.[1], false);
 }
+setupMotion(icons);
 window.onpopstate = restore;
 restore();
 $('.active').onclick = (e) => {
@@ -185,6 +190,7 @@ function formats() {
       for (const f of matches) {
         const b = document.createElement('button');
         b.type = 'button';
+        b.dataset.source = f;
         b.setAttribute('aria-pressed', 'false');
         b.textContent = label(f);
         b.onclick = () => {
@@ -199,6 +205,14 @@ function formats() {
             a.onclick = () => choosePair(f, to);
             $('#targets').append(a);
           }
+          play(
+            $('#targets'),
+            [
+              { opacity: 0.3, transform: 'translateY(-6px)' },
+              { opacity: 1, transform: 'none' },
+            ],
+            220
+          );
           $('#targets button').focus();
         };
         $('#results').append(b);
@@ -215,13 +229,16 @@ function formats() {
   };
   list();
 }
-function panel(kind) {
+function panel(kind, source) {
   if (kind === 'formats') formats();
   else
     article.innerHTML =
-      '<h2 id="panelTitle">How it works</h2><h3>1. Add files</h3><p>Drop up to 10 files, 25 MB each. Files stay in this browser tab. Press Ctrl or ⌘ + K to find a format.</p><h3>2. Choose an output</h3><p>Word and PDF conversions extract text without OCR. For page layouts, convert a PDF to images. Conversion options let you select PDF pages, image quality and workbook sheets.</p><h3>3. Convert and download</h3><p>Save each result or download a ZIP. Clear the queue to release your results.</p>';
+      '<h2 id="panelTitle">How it works</h2><h3>1. Add files</h3><p>Drop up to 10 files, 25 MB each. Files stay in this browser tab. Tap a file icon or press Ctrl or ⌘ + K to find a format.</p><h3>2. Choose an output</h3><p>Word and PDF conversions extract text without OCR. Use the arrows between the file icons to swap compatible formats. For page layouts, convert a PDF to images. Conversion options let you select PDF pages, image quality and workbook sheets.</p><h3>3. Convert and download</h3><p>Save each result or download a ZIP. Clear the queue to release your results.</p>';
   showDialog();
-  $('#search')?.focus();
+  if (source) {
+    $('#results [data-source="' + source + '"]').click();
+    $('#targets').scrollIntoView({ block: 'nearest' });
+  } else $('#search')?.focus();
 }
 document
   .querySelectorAll('[data-panel]')
@@ -245,7 +262,7 @@ $('#sample').onclick = async () => {
     add([file]);
     if (source === 'doc' && !$('#error').textContent)
       $('#error').textContent = 'Loaded sample TXT → PDF';
-    $('#box').scrollIntoView({ block: 'center' });
+    $('#box').scrollIntoView({ block: 'center', behavior: motionEnabled() ? 'smooth' : 'instant' });
     $('#queue .primary')?.focus({ preventScroll: true });
   } catch {
     $('#error').textContent = 'Sample unavailable. Please choose a file.';
@@ -256,13 +273,6 @@ $('#sample').onclick = async () => {
 const elevate = () => $('header').classList.toggle('raised', scrollY > 16);
 window.addEventListener('scroll', elevate, { passive: true });
 elevate();
-const reveal = new IntersectionObserver((entries) => {
-  if (entries[0].isIntersecting) {
-    $('.grid').classList.add('visible');
-    reveal.disconnect();
-  }
-});
-reveal.observe($('.grid'));
 const settings = () => ({
   pages: $('#pages').value,
   quality: $('#quality').value / 100,
@@ -327,109 +337,173 @@ function release(j) {
   delete j.blob;
   delete j.error;
 }
-function render() {
-  $('#drop').hidden = !!jobs.length;
-  queue.hidden = !jobs.length;
-  queue.innerHTML =
-    '<div class="toolbar"><button id="more"><i data-lucide="plus"></i>Add files</button><button id="clear">Clear all</button></div>';
-  if (preset) {
-    const reset = document.createElement('button');
-    reset.textContent = 'All file types';
-    reset.onclick = () => choosePair();
-    $('#more').after(reset);
-  }
-  $('#more').onclick = () => {
-    input.click();
+// Keep each file's controls mounted while siblings progress, complete, or leave.
+queue.innerHTML =
+  '<div class="toolbar"><button id="more"><i data-lucide="plus"></i>Add files</button><button id="all-types">All file types</button><button id="clear">Clear all</button></div><div id="rows"></div><button class="primary"></button>';
+$('#more').onclick = () => input.click();
+$('#all-types').onclick = () => choosePair();
+$('#clear').onclick = () => {
+  jobs.forEach(release);
+  urls.clear();
+  jobs = [];
+  $('#error').textContent = '';
+  render();
+  $('#choose').focus({ preventScroll: true });
+};
+const convertButton = queue.querySelector('.primary');
+convertButton.onclick = processFiles;
+
+function createRow(j) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<div class="file-art">${paper(j.from)}</div><b></b>
+ <i data-lucide="arrow-right"></i>
+ <select aria-label="Output format">${outputs(j.from)
+   .map((t) => '<option value="' + t + '">' + label(t) + '</option>')
+   .join('')}</select>
+ <div class="action"></div>
+ <button class="remove" aria-label="Remove file"><i data-lucide="x"></i></button>
+ <small></small>`;
+  row.querySelector('b').textContent = j.file.name;
+  const select = row.querySelector('select');
+  select.value = j.to;
+  select.onchange = () => {
+    release(j);
+    j.to = select.value;
+    render();
+    play(select, [{ scale: 0.96 }, { scale: 1 }], 200);
   };
-  $('#clear').onclick = () => {
-    jobs.forEach(release);
-    urls.clear();
-    jobs = [];
+  row.querySelector('.remove').onclick = () => {
+    const restoreFocus = row.contains(document.activeElement);
+    const index = jobs.indexOf(j);
+    release(j);
+    jobs.splice(index, 1);
     $('#error').textContent = '';
     render();
+    const next = jobs[Math.min(index, jobs.length - 1)];
+    if (restoreFocus)
+      (next ? next.row.querySelector('.remove') : $('#choose')).focus({ preventScroll: true });
   };
-  for (const j of jobs) {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.innerHTML = `<b></b><i data-lucide="arrow-right"></i><select aria-label="Output format">${outputs(
-      j.from
-    )
-      .map((t) => '<option value="' + t + '">' + label(t) + '</option>')
-      .join(
-        ''
-      )}</select><button aria-label="Remove file"><i data-lucide="x"></i></button><small></small>`;
-    row.querySelector('b').textContent = j.file.name;
-    const select = row.querySelector('select');
-    select.value = j.to;
-    select.onchange = () => {
-      release(j);
-      j.to = select.value;
+  return row;
+}
+function showProgress(j) {
+  const meter = j.row.querySelector('progress');
+  if (!meter) return;
+  meter.value = j.progress;
+  const text = (j.stage || 'Queued') + ' ' + j.progress + '%';
+  j.row.querySelector('.stage').textContent = text;
+  meter.setAttribute('aria-valuetext', text);
+}
+function updateRow(j) {
+  const row = j.row;
+  const state = j.error ? 'error' : j.url ? 'ready' : busy ? 'running' : 'idle';
+  const previous = row.dataset.state;
+  const status = row.querySelector('small');
+  if (state === 'idle')
+    status.textContent = note(j.from, j.to).replace(
+      'First worksheet only',
+      settings().allSheets ? 'All worksheets' : 'First worksheet only'
+    );
+  if (previous === state) return;
+  row.dataset.state = state;
+  const action = row.querySelector('.action');
+  action.replaceChildren();
+  status.className = '';
+  if (state === 'running') {
+    status.innerHTML = '<div class="stage"></div><progress max="100"></progress>';
+    status.querySelector('progress').setAttribute('aria-label', j.file.name);
+    showProgress(j);
+    action.innerHTML = '<button class="cancel">Cancel</button>';
+    action.firstChild.onclick = () => {
+      j.error = 'Cancelled';
+      j.controller?.abort();
       render();
     };
-    row.querySelector('button').onclick = () => {
-      release(j);
-      jobs = jobs.filter((x) => x !== j);
-      $('#error').textContent = '';
-      render();
-    };
-    const status = row.querySelector('small');
-    status.textContent =
-      j.error ||
-      (j.url
-        ? 'Ready · ' + Math.max(1, Math.round(j.blob.size / 1024)) + ' KB'
-        : note(j.from, j.to).replace(
-            'First worksheet only',
-            settings().allSheets ? 'All worksheets' : 'First worksheet only'
-          ));
-    if (busy && !j.url && !j.error) {
-      const progress = document.createElement('progress');
-      progress.max = 100;
-      progress.value = j.progress || 0;
-      progress.setAttribute('aria-label', j.file.name);
-      j.bar = progress;
-      const cancel = document.createElement('button');
-      cancel.className = 'cancel';
-      cancel.textContent = 'Cancel';
-      cancel.onclick = () => {
-        j.error = 'Cancelled';
-        j.controller?.abort();
-        render();
-      };
-      status.replaceChildren((j.stage || 'Queued') + ' ', progress, cancel);
-    }
-    if (j.error) status.className = 'bad';
-    if (j.url) {
-      status.className = 'ready';
-      const a = document.createElement('a');
-      a.href = j.url;
-      a.download = j.name;
-      a.innerHTML = '<i data-lucide="download"></i>Download';
-      status.before(a);
-    }
-    queue.append(row);
+  } else if (state === 'error') {
+    status.className = 'bad';
+    status.textContent = j.error;
+  } else if (state === 'ready') {
+    status.className = 'ready';
+    status.innerHTML =
+      '<i data-lucide="check"></i>Ready · ' + Math.max(1, Math.round(j.blob.size / 1024)) + ' KB';
+    const link = document.createElement('a');
+    link.href = j.url;
+    link.download = j.name;
+    link.innerHTML = '<i data-lucide="download"></i>Download';
+    action.append(link);
+    complete(link);
   }
-  const done = jobs.every((j) => j.url);
-  if (!done || jobs.length > 1) {
-    const b = document.createElement('button');
-    b.className = 'primary';
-    b.textContent = busy
+  if (previous === 'ready' || state === 'ready') {
+    const tile = row.querySelector('.file-art');
+    tile.innerHTML = paper(state === 'ready' ? ext(j.name) : j.from);
+    play(
+      tile,
+      [{ transform: 'perspective(200px) rotateY(96deg) scale(.75)' }, { transform: 'none' }],
+      370
+    );
+  }
+}
+
+function render() {
+  const switching = queue.hidden !== !jobs.length;
+  const sizeChanged =
+    $('#rows').childElementCount !== jobs.length ||
+    convertButton.hidden !== (jobs.length === 1 && !!jobs[0].url);
+  const draw = () => {
+    $('#drop').hidden = !!jobs.length;
+    queue.hidden = !jobs.length;
+    $('#all-types').hidden = !preset;
+    const rows = $('#rows');
+    const active = new Set(jobs.map((j) => j.row));
+    let changed = 0;
+    for (const row of [...rows.children])
+      if (!active.has(row)) {
+        row.remove();
+        changed++;
+      }
+    for (const j of jobs) {
+      if (!j.row) {
+        j.row = createRow(j);
+        rows.append(j.row);
+        play(
+          j.row,
+          [
+            { opacity: 0.1, translate: '0 10px' },
+            { opacity: 1, translate: '0 0' },
+          ],
+          320,
+          { delay: Math.min(changed++ * 40, 180), fill: 'backwards' }
+        );
+      }
+      updateRow(j);
+    }
+    const done = jobs.every((j) => j.url);
+    convertButton.hidden = done && jobs.length < 2;
+    const text = busy
       ? 'Processing…'
       : done
         ? 'Download all (.zip)'
         : jobs.length > 1
           ? 'Convert files'
           : 'Convert file';
-    b.onclick = processFiles;
-    queue.append(b);
-  }
-  document
-    .querySelectorAll(
-      '#queue button:not(.cancel),#queue select,#options input,#options select,#sample'
-    )
-    .forEach((el) => (el.disabled = busy));
-  icons();
+    if (convertButton.textContent !== text)
+      convertButton.innerHTML =
+        '<i data-lucide="' +
+        (busy ? 'refresh-cw' : done ? 'download' : 'arrow-right-left') +
+        '"></i>' +
+        text;
+    document
+      .querySelectorAll(
+        '#queue button:not(.cancel),#queue select,#options input,#options select,#sample'
+      )
+      .forEach((el) => (el.disabled = busy));
+    icons();
+  };
+  if (switching || sizeChanged) {
+    resize($('#box'), draw);
+    if (switching && !jobs.length) showPair();
+  } else draw();
 }
-
 async function processFiles() {
   busy = true;
   $('#error').textContent = '';
@@ -456,17 +530,16 @@ async function processFiles() {
       j.stage = 'Reading';
       announce('Conversion started for ' + j.file.name);
       j.controller = new AbortController();
-      render();
+      showProgress(j);
       try {
         let { blob, suffix } = await run(
           { fileId: j.id, file: j.file, from: j.from, to: j.to, options: settings() },
           j.controller.signal,
           (value, stage) => {
             j.stage = stage;
-            if (j.bar.parentNode)
-              j.bar.parentNode.firstChild.textContent = stage + ' ' + value + '% ';
+
             j.progress = value;
-            j.bar.value = value;
+            showProgress(j);
           }
         );
         if (suffix === 'html') {
@@ -495,7 +568,7 @@ async function processFiles() {
         announce(j.error);
       } finally {
         delete j.controller;
-        delete j.bar;
+
         delete j.stage;
         render();
       }
