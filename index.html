@@ -13,10 +13,9 @@
   <body>
     <header>
       <nav>
-        <a class="brand" href="./"><img src="/fold.svg" width="35" alt="" />Filefold</a>
+        <a class="brand" href="/"><img src="/fold.svg" width="35" alt="" />Filefold</a>
         <div class="links">
-          <a href="#converter" class="active">Converter</a
-          ><button data-panel="formats">Formats</button
+          <a href="/" class="active">Converter</a><button data-panel="formats">Formats</button
           ><button data-panel="help">How it works</button>
         </div>
         <div class="actions">
@@ -35,30 +34,53 @@
         </div>
       </nav>
     </header>
+    <div id="overlay" hidden>Drop files to add them</div>
     <main id="converter">
       <h1>File <span>Converter</span></h1>
       <p class="sub">Convert documents, spreadsheets, and images right in your browser.</p>
       <section id="box">
         <div id="drop">
           <div class="fan" aria-hidden="true"></div>
-          <h2 id="prompt">Drop your files here</h2>
+          <h2 id="prompt" tabindex="-1">Drop your files here</h2>
           <p id="hint">or choose files from your device</p>
           <button class="primary" id="choose"><i data-lucide="upload"></i>Choose Files</button>
           <input hidden type="file" multiple id="input" />
           <small id="limit">Up to 25 MB per file</small>
         </div>
         <div id="queue" hidden></div>
-        <div id="error" role="alert"></div>
+        <details id="options">
+          <summary>Conversion options</summary>
+          <div class="settings">
+            <label
+              >PDF pages<input id="pages" placeholder="All pages or 1, 3-5" maxlength="120"
+            /></label>
+            <label
+              >JPG / WebP quality <output>93%</output
+              ><input type="range" min="10" max="100" value="93" id="quality"
+            /></label>
+            <label
+              >Workbook sheets<select id="sheets">
+                <option value="first">First sheet</option>
+                <option value="all">All sheets</option>
+              </select></label
+            >
+          </div>
+          <small
+            >Only applicable settings are used. Multiple sheets become separate tabs in workbooks or
+            labeled sections in other outputs.</small
+          >
+        </details>
+        <div id="error" aria-live="polite" role="alert"></div>
         <div class="trust"><i data-lucide="shield-check"></i> Your files stay on your device</div>
       </section>
       <div class="heading">
         <h2>Popular conversions</h2>
-        <button data-panel="formats">View all formats<i data-lucide="arrow-right"></i></button>
+        <button id="sample">Try a sample file<i data-lucide="arrow-right"></i></button>
       </div>
       <div class="grid"></div>
-      <footer>Filefold by Akilan R <button data-panel="help">How it works</button></footer>
+      <footer>Filefold by Akilan R <small>Local processing · Open source</small></footer>
     </main>
-    <dialog>
+    <dialog aria-modal="true" aria-labelledby="panelTitle">
       <form method="dialog">
         <button aria-label="Close"><i data-lucide="x"></i></button>
       </form>

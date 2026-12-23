@@ -12,7 +12,8 @@ import {
   Download,
   Plus,
 } from 'lucide';
-import { inputs, outputs, note, ext } from './formats';
+import { run } from './runner';
+import { inputs, outputs, note, ext, label, pairs, route, title, images, sheets } from './formats';
 const $ = (s) => document.querySelector(s);
 const icons = () =>
   createIcons({
@@ -53,86 +54,222 @@ $('#theme').onclick = () => {
   localStorage.theme = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
   theme(localStorage.theme === 'dark');
 };
-function choosePair(from, to) {
-  if (busy) return;
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const generic = $('.fan').innerHTML;
+const badge = (f) =>
+  paper(
+    f.toUpperCase(),
+    f === 'pdf'
+      ? '#f45160'
+      : sheets.includes(f)
+        ? '#19b488'
+        : images.includes(f)
+          ? '#da841e'
+          : f.startsWith('doc')
+            ? '#4087ef'
+            : '#8871eb'
+  );
+function choosePair(from, to, navigate = true) {
+  if (busy && navigate) {
+    dialog.close();
+    $('#error').textContent = 'Finish or cancel the current batch before switching formats.';
+    return;
+  }
   preset = from ? [from, to] : null;
-  $('#prompt').textContent = from
-    ? `${from.toUpperCase()} to ${to.toUpperCase()}`
-    : 'Drop your files here';
+  const path = from ? route(from, to) : '/';
+  if (navigate && location.pathname !== path) history.pushState(null, '', path);
+  const name = from ? title(from, to) : 'Drop your files here';
+  document.title = from ? name + ' · Filefold' : 'Filefold · Free File Converter';
+  $('#prompt').textContent = name;
   $('#hint').textContent = from
     ? 'Drop matching files here or browse your device'
     : 'or choose files from your device';
-  $('#limit').innerHTML = from
-    ? '<button style="margin:auto">Show all file types</button>'
-    : 'Up to 25 MB per file';
+  $('.fan').classList.toggle('pair', !!from);
+  $('.fan').innerHTML = from
+    ? badge(from) + '<i data-lucide="arrow-right"></i>' + badge(to)
+    : generic;
+  $('#limit').innerHTML =
+    'Up to 25 MB per file' + (from ? ' <button>Show all file types</button>' : '');
   if (from) $('#limit button').onclick = () => choosePair();
   input.accept = (from ? [from] : inputs)
     .flatMap((f) => (f === 'jpg' ? ['.jpg', '.jpeg'] : ['.' + f]))
     .join(',');
   dialog.close();
-  if (from) {
-    if (jobs.length) input.click();
-    else $('#box').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-}
-choosePair();
-for (const [label, icon, from, to] of [
-  ['PDF to Word', pdf, 'pdf', 'docx'],
-  ['Word to PDF', word, 'docx', 'pdf'],
-  ['Excel to PDF', excel, 'xlsx', 'pdf'],
-  ['TXT to PDF', txt, 'txt', 'pdf'],
-  ['PDF to JPG', pdf, 'pdf', 'jpg'],
-  ['JPG to PDF', jpg, 'jpg', 'pdf'],
-]) {
-  const b = document.createElement('button');
-  b.innerHTML = icon + label + '<i data-lucide="arrow-up-right"></i>';
-  b.onclick = () => choosePair(from, to);
-  $('.grid').append(b);
-}
-function formats(from) {
-  article.innerHTML =
-    '<h2>Supported formats</h2><p>Choose an input format to see available conversions.</p>';
-  for (const f of inputs) {
-    const b = document.createElement('button');
-    b.textContent = f.toUpperCase();
-    b.onclick = () => formats(f);
-    if (f === from) b.style.color = 'var(--accent)';
-    article.append(b);
-  }
-  if (from) {
-    article.insertAdjacentHTML('beforeend', '<p>Convert ' + from.toUpperCase() + ' to</p>');
-    for (const to of outputs(from)) {
-      const b = document.createElement('button');
-      b.textContent = to.toUpperCase();
-      b.onclick = () => choosePair(from, to);
-      article.append(b);
+  if (!navigate && jobs.length) render();
+  document
+    .querySelectorAll('.grid a')
+    .forEach((a) => a.classList.toggle('chosen', a.pathname === path));
+  icons();
+  if (navigate) {
+    $('#error').textContent = '';
+    if (jobs.length) {
+      render();
+      if (from) input.click();
+      return;
     }
+    $('#prompt').focus({ preventScroll: true });
+    $('#box').scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth', block: 'center' });
+    if (!reduced.matches)
+      $('#prompt').animate(
+        [{ color: 'var(--accent)', transform: 'scale(.97)' }, { transform: 'scale(1)' }],
+        { duration: 220 }
+      );
   }
 }
-document.querySelectorAll('[data-panel]').forEach(
-  (b) =>
-    (b.onclick = () => {
-      if (b.dataset.panel === 'formats') formats('pdf');
-      else
-        article.innerHTML =
-          '<h2>How it works</h2><h3>1. Add files</h3><p>Select or drop up to 10 files, 25 MB each. Files are processed locally in this tab.</p><h3>2. Choose an output</h3><p>Pick a format for each file. Word and PDF conversions extract text. Spreadsheets use first-sheet values. To preserve the appearance of a PDF, choose an image format.</p><h3>3. Convert and download</h3><p>Save each result or download the batch as a ZIP. Clearing the queue releases the results.</p>';
-      dialog.showModal();
-    })
-);
+for (const [a, b] of [
+  ['pdf', 'docx'],
+  ['docx', 'pdf'],
+  ['xlsx', 'pdf'],
+  ['txt', 'pdf'],
+  ['pdf', 'jpg'],
+  ['jpg', 'pdf'],
+]) {
+  const link = document.createElement('a');
+  link.href = route(a, b);
+  link.innerHTML = badge(a) + title(a, b) + '<i data-lucide="arrow-up-right"></i>';
+  link.onclick = (e) => {
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault();
+      choosePair(a, b);
+    }
+  };
+  $('.grid').append(link);
+}
+function restore() {
+  const pair = pairs.find(([a, b]) => route(a, b) === location.pathname.replace(/\/$/, ''));
+  choosePair(pair?.[0], pair?.[1], false);
+}
+window.onpopstate = restore;
+restore();
+$('.active').onclick = (e) => {
+  e.preventDefault();
+  choosePair();
+};
+function formats() {
+  article.innerHTML =
+    '<h2 id="panelTitle">Formats</h2><input type="search" id="search" placeholder="Search PDF, Word, Excel…" aria-label="Search formats" autofocus><div id="results"></div><div id="targets"></div>';
+  const search = $('#search');
+  function list() {
+    const q = search.value.toLowerCase().trim();
+    $('#results').replaceChildren();
+    $('#targets').replaceChildren();
+    for (const [group, formats] of [
+      ['Documents', inputs.filter((f) => !images.includes(f) && !sheets.includes(f))],
+      ['Spreadsheets', sheets],
+      ['Images', images],
+    ]) {
+      const matches = formats.filter((f) => label(f).toLowerCase().includes(q));
+      if (!matches.length) continue;
+      $('#results').insertAdjacentHTML('beforeend', '<h3>' + group + '</h3>');
+      for (const f of matches) {
+        const b = document.createElement('button');
+        b.textContent = label(f);
+        b.onclick = () => {
+          $('#results')
+            .querySelectorAll('button')
+            .forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          $('#targets').innerHTML = '<h3>Convert ' + label(f) + ' to</h3>';
+          for (const to of outputs(f)) {
+            const a = document.createElement('button');
+            a.textContent = label(to);
+            a.onclick = () => choosePair(f, to);
+            $('#targets').append(a);
+          }
+          $('#targets button').focus();
+        };
+        $('#results').append(b);
+      }
+    }
+    if (!$('#results').children.length) $('#results').textContent = 'No matching input format.';
+  }
+  search.oninput = list;
+  search.onkeydown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('#results button')?.click();
+    }
+  };
+  list();
+}
+function panel(kind) {
+  if (kind === 'formats') formats();
+  else
+    article.innerHTML =
+      '<h2 id="panelTitle">How it works</h2><h3>1. Add files</h3><p>Drop up to 10 files, 25 MB each. Files stay in this browser tab. Press Ctrl or ⌘ + K to find a format.</p><h3>2. Choose an output</h3><p>Word and PDF conversions extract text without OCR. For page layouts, convert a PDF to images. Conversion options let you select PDF pages, image quality and workbook sheets.</p><h3>3. Convert and download</h3><p>Save each result or download a ZIP. Clear the queue to release your results.</p>';
+  if (!dialog.open) dialog.showModal();
+  $('#search')?.focus();
+}
+document
+  .querySelectorAll('[data-panel]')
+  .forEach((b) => (b.onclick = () => panel(b.dataset.panel)));
+window.onkeydown = (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    panel('formats');
+  }
+};
+$('#sample').onclick = () => {
+  if (busy) return;
+  choosePair('txt', 'pdf', false);
+  history.pushState(null, '', '/txt-to-pdf');
+  add([
+    new File(
+      ['Filefold sample\n\nThis PDF was created locally in your browser.\nNo file was uploaded.'],
+      'Filefold sample.txt'
+    ),
+  ]);
+  $('#box').scrollIntoView({ block: 'center' });
+};
+const elevate = () => $('header').classList.toggle('raised', scrollY > 16);
+window.addEventListener('scroll', elevate, { passive: true });
+elevate();
+const reveal = new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting) {
+    $('.grid').classList.add('visible');
+    reveal.disconnect();
+  }
+});
+reveal.observe($('.grid'));
+const settings = () => ({
+  pages: $('#pages').value,
+  quality: $('#quality').value / 100,
+  allSheets: $('#sheets').value === 'all',
+});
+$('#quality').oninput = () => ($('output').textContent = $('#quality').value + '%');
+$('#options').oninput = () => {
+  if (jobs.some((j) => j.url || j.error)) {
+    jobs.forEach(release);
+    render();
+  } else
+    document
+      .querySelectorAll('.row small')
+      .forEach(
+        (s, i) =>
+          (s.textContent = note(jobs[i].from, jobs[i].to).replace(
+            'First worksheet only',
+            settings().allSheets ? 'All worksheets' : 'First worksheet only'
+          ))
+      );
+};
 $('#choose').onclick = () => input.click();
 input.onchange = () => {
   add([...input.files]);
   input.value = '';
 };
+
 window.ondragover = (e) => {
   e.preventDefault();
-  $('#box').classList.add('over');
+  if (!busy && !dialog.open && e.dataTransfer.types.includes('Files')) $('#overlay').hidden = false;
 };
-window.ondragleave = () => $('#box').classList.remove('over');
+window.ondragleave = (e) => {
+  if (!e.relatedTarget) $('#overlay').hidden = true;
+};
+window.ondragend = () => ($('#overlay').hidden = true);
 window.ondrop = (e) => {
   e.preventDefault();
-  $('#box').classList.remove('over');
-  add([...e.dataTransfer.files]);
+  $('#overlay').hidden = true;
+  if (!dialog.open) add([...e.dataTransfer.files]);
 };
 function add(files) {
   if (busy) return;
@@ -153,7 +290,7 @@ function add(files) {
       });
   }
   $('#error').textContent = [...new Set(errors)].join(' ');
-  if (jobs.length) choosePair();
+
   render();
 }
 function release(j) {
@@ -167,15 +304,19 @@ function render() {
   queue.hidden = !jobs.length;
   queue.innerHTML =
     '<div class="toolbar"><button id="more"><i data-lucide="plus"></i>Add files</button><button id="clear">Clear all</button></div>';
+  if (preset) {
+    const reset = document.createElement('button');
+    reset.textContent = 'All file types';
+    reset.onclick = () => choosePair();
+    $('#more').after(reset);
+  }
   $('#more').onclick = () => {
-    choosePair();
     input.click();
   };
   $('#clear').onclick = () => {
     jobs.forEach(release);
     jobs = [];
     $('#error').textContent = '';
-    choosePair();
     render();
   };
   for (const j of jobs) {
@@ -184,7 +325,7 @@ function render() {
     row.innerHTML = `<b></b><i data-lucide="arrow-right"></i><select aria-label="Output format">${outputs(
       j.from
     )
-      .map((t) => '<option value="' + t + '">' + t.toUpperCase() + '</option>')
+      .map((t) => '<option value="' + t + '">' + label(t) + '</option>')
       .join(
         ''
       )}</select><button aria-label="Remove file"><i data-lucide="x"></i></button><small></small>`;
@@ -203,7 +344,30 @@ function render() {
       render();
     };
     const status = row.querySelector('small');
-    status.textContent = j.error || note(j.from, j.to);
+    status.textContent =
+      j.error ||
+      (j.url
+        ? 'Ready · ' + Math.max(1, Math.round(j.blob.size / 1024)) + ' KB'
+        : note(j.from, j.to).replace(
+            'First worksheet only',
+            settings().allSheets ? 'All worksheets' : 'First worksheet only'
+          ));
+    if (busy && !j.url && !j.error) {
+      const progress = document.createElement('progress');
+      progress.max = 100;
+      progress.value = j.progress || 0;
+      progress.setAttribute('aria-label', j.file.name);
+      j.bar = progress;
+      const cancel = document.createElement('button');
+      cancel.className = 'cancel';
+      cancel.textContent = 'Cancel';
+      cancel.onclick = () => {
+        j.error = 'Cancelled';
+        j.controller?.abort();
+        render();
+      };
+      status.replaceChildren(j.controller ? 'Converting ' : 'Queued ', progress, cancel);
+    }
     if (j.error) status.className = 'bad';
     if (j.url) {
       const a = document.createElement('a');
@@ -228,39 +392,60 @@ function render() {
     b.onclick = processFiles;
     queue.append(b);
   }
-  queue.querySelectorAll('button,select').forEach((el) => (el.disabled = busy));
+  document
+    .querySelectorAll(
+      '#queue button:not(.cancel),#queue select,#options input,#options select,#sample'
+    )
+    .forEach((el) => (el.disabled = busy));
   icons();
 }
+
 async function processFiles() {
   busy = true;
   $('#error').textContent = '';
+  const pending = jobs.filter((j) => !j.url);
+  pending.forEach((j) => {
+    release(j);
+    j.progress = 0;
+  });
   render();
   try {
-    const { convert, archive } = await import('./convert');
-    if (jobs.every((j) => j.url)) {
+    if (!pending.length) {
+      const { blob } = await run(
+        { archive: jobs.map(({ name, blob }) => ({ name, blob })) },
+        new AbortController().signal
+      );
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(await archive(jobs));
+      a.href = URL.createObjectURL(blob);
       a.download = 'Filefold.zip';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    } else
-      for (const j of jobs.filter((j) => !j.url)) {
-        try {
-          release(j);
-          const { blob, suffix } = await convert(j.file, j.from, j.to);
-          j.name = j.file.name.replace(/\.[^.]+$/, '') + '.' + suffix;
-          j.blob = blob;
-          j.url = URL.createObjectURL(blob);
-        } catch (e) {
-          j.error =
-            e.userMessage || 'Cannot read this file. Check the format and remove any password.';
-          console.warn(e);
-        }
-        render();
+    }
+    for (const j of pending) {
+      if (j.error) continue;
+      j.controller = new AbortController();
+      render();
+      try {
+        const { blob, suffix } = await run(
+          { file: j.file, from: j.from, to: j.to, options: settings() },
+          j.controller.signal,
+          (value) => {
+            j.progress = value;
+            j.bar.value = value;
+          }
+        );
+        j.name = j.file.name.replace(/\.[^.]+$/, '') + '.' + suffix;
+        j.blob = blob;
+        j.url = URL.createObjectURL(blob);
+      } catch (e) {
+        j.error = e.name === 'AbortError' ? 'Cancelled' : e.message;
+      } finally {
+        delete j.controller;
+        delete j.bar;
       }
+    }
   } catch (e) {
-    console.error(e);
-    $('#error').textContent = 'Conversion failed. Refresh and try again.';
+    $('#error').textContent = e.message;
   } finally {
     busy = false;
     render();

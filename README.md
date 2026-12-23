@@ -25,9 +25,17 @@ Run `npm test` for unit tests, `npm run lint` for formatting checks and `npm run
 
 - Word and selectable PDF text become plain paragraphs. No OCR, embedded media, exact layout, or password support. DOC is input only. Legacy compressed Word text assumes Windows-1252.
 - Markdown is handled as plain source. HTML export escapes the text. Non-ASCII PDF lines are rendered as images using installed fonts.
-- Spreadsheet conversions use displayed values on the first sheet. Formulas, styles and cell types are not retained. Text becomes rows separated by newlines and columns separated by tabs. Potential formula prefixes in delimited exports are escaped.
+- Spreadsheet conversions default to displayed values on the first sheet. Select All sheets to keep separate tabs in workbook exports or labeled sections in other formats. Formulas, styles and cell types are not retained. Text becomes rows separated by newlines and columns separated by tabs. Potential formula prefixes in delimited exports are escaped.
 - PDF image output renders at 2× scale with one file per page. Multiple pages are zipped. Browser image encoders may remove metadata.
 - Up to 10 files per batch and 25 MiB per file. Additional limits apply to decoded text, worksheet area, page count and image dimensions. Very large or heavily compressed files can exhaust browser memory. Use trusted files.
+
+## Workflow shortcuts
+
+Use Ctrl/Command + K to search input formats. Choose an output to open a bookmarkable page such as /pdf-to-word. The Vite production build creates a static directory per pair. Host dist at the site root with directory indexes enabled.
+
+Conversion options apply across the batch. PDF selections accept comma-separated numbers and ranges in document order, up to 60 image pages or 500 text pages. JPEG and WebP quality defaults to 93%. Changing options clears previous results. Cancel stops a file and allows the next one to run.
+
+Use a modern browser with module workers and OffscreenCanvas. A single disposable worker handles each file in sequence. Progress tracks processing stages and pages, not estimated time. Larger conversions can still exhaust memory.
 
 ## Project layout
 

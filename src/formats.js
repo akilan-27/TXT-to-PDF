@@ -20,3 +20,28 @@ export function note(from, to) {
   if (sheets.includes(from)) return 'First worksheet only · displayed values without formulas';
   return 'Text content only · formatting and embedded images are omitted';
 }
+export const label = (f) =>
+  ({ docx: 'Word (DOCX)', doc: 'Word (DOC)', xlsx: 'Excel (XLSX)', xls: 'Excel (XLS)' })[f] ||
+  f.toUpperCase();
+const slug = (f) => ({ docx: 'word', xlsx: 'excel' })[f] || f;
+export const route = (a, b) => '/' + slug(a) + '-to-' + slug(b);
+export const pairs = inputs.flatMap((a) => outputs(a).map((b) => [a, b]));
+export const title = (a, b) => label(a) + ' to ' + label(b);
+export function pageNumbers(raw, total, limit) {
+  const chosen = new Set();
+  function invalid(message) {
+    throw Object.assign(Error(message), { userMessage: message });
+  }
+  for (const token of (raw?.trim() || '1-' + total).split(',')) {
+    const m = token.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+    const start = Number(m?.[1]),
+      end = Number(m?.[2] || start);
+    if (!start || end < start || end > total)
+      invalid('Enter pages from 1 to ' + total + ', for example 1, 3-5.');
+    for (let i = start; i <= end; i++) {
+      chosen.add(i);
+      if (chosen.size > limit) invalid('Select up to ' + limit + ' pages.');
+    }
+  }
+  return [...chosen].sort((a, b) => a - b);
+}
